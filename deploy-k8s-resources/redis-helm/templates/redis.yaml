@@ -271,10 +271,14 @@ spec:
               weight: 1
         nodeAffinity:
           
+      {{- with .Values.master.nodeSelector }}
+      nodeSelector:
+{{ toYaml . | indent 8 }}
+      {{- end }}
+      {{- with .Values.master.tolerations }}
       tolerations:
-        - effect: NoSchedule
-          key: dedicated
-          value: kong
+{{ toYaml . | indent 8 }}
+      {{- end }}
       enableServiceLinks: true
       terminationGracePeriodSeconds: 30
       containers:
@@ -382,6 +386,9 @@ spec:
       spec:
         accessModes:
           - "ReadWriteOnce"
+        {{- if .Values.master.persistence.storageClass }}
+        storageClassName: {{ .Values.master.persistence.storageClass | quote }}
+        {{- end }}
         resources:
           requests:
             storage: "8Gi"

@@ -1,0 +1,269 @@
+# =============================================================================
+# Kong AI Gateway Performance Benchmark — Unified Configuration
+# =============================================================================
+# This file defines SLOs, thresholds, and gate rules for production-grade
+# benchmark runs. All campaign scripts source this config for consistent
+# pass/fail determination.
+#
+# Future: Add sections for LiteLLM, Envoy AI Gateway, etc. to enable
+# apples-to-apples comparisons.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Global Settings
+# -----------------------------------------------------------------------------
+global:
+  # Minimum number of repeats required for statistical validity
+  min_repeats: 3
+  
+  # Maximum coefficient of variation (CV) for key metrics before flagging
+  # instability. CV = sample standard deviation / mean × 100. Values above this
+  # suggest environmental noise or inconsistent behavior.
+  max_coefficient_of_variation_percent: 15.0
+  
+  # Run windows. warmup_duration is read by run_release_baseline.sh (WARMUP_DURATION overrides it):
+  # a warm-up run of this length, thrown away, before the first timed run of every scenario/fixture
+  # pair. 0s = no warm-up (WARMUP_DURATION=0s). KFC fills some caches lazily, so the first timed
+  # repeat can be slower than the later ones (AG-2333). Baselines captured before this default
+  # (up to 2.3.0-rc.2) had no warm-up: the measured difference between the first and the later
+  # repeats at 50 RPS was below 0.5 ms without KFC. Re-capture the baseline when comparing
+  # across this change. 30s is a first value: check the first round against the later rounds.
+  # steady_state_duration and cooldown_duration are NOT read by any script: the release runner
+  # takes the run length from DURATION (default 3m) and has no cooldown.
+  warmup_duration: 30s
+  steady_state_duration: 3m
+  cooldown_duration: 0s
+
+# -----------------------------------------------------------------------------
+# Service Level Objectives (SLOs) — Hard Gates
+# -----------------------------------------------------------------------------
+# If ANY of these are violated, the benchmark run is marked FAILED.
+# These represent minimum acceptable production quality.
+slo:
+  # Maximum acceptable error rate (http_req_failed)
+  max_error_rate_percent: 1.0
+  
+  # Minimum acceptable checks pass rate
+  min_checks_pass_rate_percent: 99.0
+  
+  # Maximum p95 latency in milliseconds (scenario-specific overrides below)
+  max_p95_latency_ms: 500
+  
+  # Maximum p99 latency in milliseconds
+  max_p99_latency_ms: 1000
+  
+  # Client-disconnect scenarios (*-disconnect): minimum share of client hang-ups that must reach
+  # the upstream as an aborted response. Below it, the gateway keeps streaming for clients that
+  # are gone. Needs the fake provider /__stats lines the release runner records.
+  min_disconnect_propagation_percent: 95.0
+
+  # Maximum dropped iterations rate (indicates load generator saturation).
+  # Enforced on the worst repeat; needs logs that carry dropped_iterations.
+  max_dropped_iterations_rate_percent: 1.0
+
+# -----------------------------------------------------------------------------
+# Gateway-overhead SLO (replaces the absolute latency SLOs)
+# -----------------------------------------------------------------------------
+# The release scenarios run against a fake provider that sleeps for hundreds of
+# milliseconds, so an absolute "p95 < 300 ms" measured the simulated upstream,
+# not the gateway (even the gateway-bypass control paths violated it). The SLO is
+# therefore expressed as a budget on what the gateway ADDS on top of the direct
+# (gateway-bypass) path of the same run:
+#     overhead = gateway - direct      (paired by run number, median)
+# Budgets are provisional until an A/A calibration measures the real noise floor;
+# measured today: p95 ~1 ms, p99 ~1.5 ms, streaming TTFT ~8 ms.
+overhead_slo:
+  budget_p95_ms: 5.0
+  budget_p99_ms: 10.0
+  ttft_budget_p95_ms: 20.0
+  # Per-scenario overrides, by base scenario name or full result key, e.g.
+  #   routing-failover: { budget_p95_ms: 10.0 }
+  scenarios: {}
+  # Scenarios without their own direct control borrow one (same fixture).
+  # null = different upstream (e.g. WireMock): no latency SLO is derived.
+  reference:
+    routing-roundrobin-2: direct-token-chat-openai
+    routing-roundrobin-10: direct-token-chat-openai
+    routing-ewma: direct-token-chat-openai
+    routing-failover: direct-token-chat-openai
+    payload-logging: direct-token-chat-openai
+    static-chat: null
+
+# Set to true to also enforce the old absolute latency thresholds (slo.max_p95/p99
+# below and the per-scenario max_p95/p99/ttft overrides). Left out of this file's
+# defaults on purpose; a config WITHOUT an overhead_slo section behaves as if it
+# were true, so older config files keep their behaviour.
+legacy_absolute_latency_slo: false
+
+# -----------------------------------------------------------------------------
+# Scenario-Specific Overrides
+# -----------------------------------------------------------------------------
+# Different scenarios have different latency expectations.
+# NOTE: the max_p95/p99/ttft values below are only enforced when
+# legacy_absolute_latency_slo is true; see overhead_slo above.
+scenarios:
+  token-chat-openai:
+    max_p95_latency_ms: 300
+    max_p99_latency_ms: 600
+    description: "Non-streaming chat, short fixture, baseline scenario"
+  
+  stream-openai:
+    max_p95_latency_ms: 500
+    max_p99_latency_ms: 1200
+    # Streaming scenarios measure TTFT, not total duration
+    max_ttft_p95_ms: 200
+    description: "Streaming chat with SSE, measures time-to-first-token"
+  
+  stream-gemini:
+    max_p95_latency_ms: 500
+    max_p99_latency_ms: 1200
+    max_ttft_p95_ms: 200
+    description: "Gemini-format streaming chat"
+  
+  embeddings-openai:
+    max_p95_latency_ms: 200
+    max_p99_latency_ms: 400
+    description: "Embeddings endpoint, typically lower latency"
+  
+  large-prompt:
+    max_p95_latency_ms: 800
+    max_p99_latency_ms: 1500
+    description: "Large prompt forwarding (8kb-256kb)"
+  
+  large-response:
+    max_p95_latency_ms: 1000
+    max_p99_latency_ms: 2000
+    description: "Large response body forwarding (64kb-2mb)"
+  
+  routing-roundrobin-2:
+    max_p95_latency_ms: 350
+    max_p99_latency_ms: 700
+    description: "Round-robin across 2 targets"
+  
+  routing-roundrobin-10:
+    max_p95_latency_ms: 400
+    max_p99_latency_ms: 800
+    description: "Round-robin across 10 targets"
+  
+  routing-ewma:
+    max_p95_latency_ms: 350
+    max_p99_latency_ms: 700
+    description: "EWMA lowest-latency routing"
+  
+  routing-failover:
+    max_p95_latency_ms: 600
+    max_p99_latency_ms: 1200
+    description: "Failover scenario with retry overhead"
+  
+  payload-logging:
+    max_p95_latency_ms: 400
+    max_p99_latency_ms: 800
+    description: "Payload logging overhead measurement"
+  
+  policy-auth-openai:
+    max_p95_latency_ms: 350
+    max_p99_latency_ms: 700
+    description: "Key-auth policy overhead"
+  
+  policy-rate-limit:
+    max_p95_latency_ms: 350
+    max_p99_latency_ms: 700
+    description: "Rate limiting policy overhead"
+  
+  policy-cache-hit:
+    max_p95_latency_ms: 100
+    max_p99_latency_ms: 200
+    description: "Semantic cache hit — should be very fast"
+  
+  policy-cache-miss:
+    max_p95_latency_ms: 400
+    max_p99_latency_ms: 800
+    description: "Semantic cache miss — full upstream round-trip"
+
+# -----------------------------------------------------------------------------
+# Infrastructure Capacity Thresholds
+# -----------------------------------------------------------------------------
+# Warning thresholds for resource utilization. Exceeding these suggests
+# the component may be a bottleneck.
+infra:
+  # Pod-level utilization warnings (percent of limit)
+  pod_cpu_warning_percent: 80
+  pod_memory_warning_percent: 85
+  
+  # Node-level utilization warnings (percent of allocatable)
+  node_cpu_warning_percent: 75
+  node_memory_warning_percent: 80
+  
+  # Kong worker RSS growth warning (KB increase during test)
+  kong_worker_rss_growth_warning_kb: 102400  # 100MB
+
+# -----------------------------------------------------------------------------
+# Gateway Profiles (Multi-Gateway Comparison Support)
+# -----------------------------------------------------------------------------
+# Each gateway has its own deployment, endpoints, and expected behavior.
+# This enables apples-to-apples comparison between Kong, LiteLLM, etc.
+gateways:
+  kong:
+    name: "Kong AI Gateway"
+    version_env: "KONG_VERSION"
+    proxy_service: "kong-kong-proxy.kong.svc.cluster.local"
+    proxy_port: 443
+    protocol: "https"
+    admin_service: "kong-kong-admin.kong.svc.cluster.local"
+    admin_port: 8001
+    namespace: "kong"
+    deployment: "kong-kong"
+    node_role: "kong"
+    metrics:
+      worker_rss_command: "ps -eo pid,rss,comm,args | grep 'nginx: worker process'"
+    tags:
+      vendor: "konghq"
+      product: "kong-gateway-enterprise"
+  
+  litellm:
+    name: "LiteLLM Proxy"
+    version_env: "LITELLM_VERSION"
+    proxy_service: "litellm-proxy.litellm.svc.cluster.local"
+    proxy_port: 4000
+    protocol: "http"
+    admin_service: "litellm-proxy.litellm.svc.cluster.local"
+    admin_port: 4000
+    namespace: "litellm"
+    deployment: "litellm-proxy"
+    node_role: "gateway"  # Would need separate node group or share with kong
+    metrics:
+      # LiteLLM is Python-based, different memory profiling
+      worker_rss_command: "ps -eo pid,rss,comm,args | grep 'python'"
+    tags:
+      vendor: "berriai"
+      product: "litellm"
+    # LiteLLM-specific route patterns (differs from Kong)
+    route_patterns:
+      chat: "/chat/completions"
+      embeddings: "/embeddings"
+      # LiteLLM uses OpenAI-compatible paths directly
+
+# -----------------------------------------------------------------------------
+# Comparison Test Matrix
+# -----------------------------------------------------------------------------
+# When running gateway comparisons, test these scenarios against all gateways.
+comparison:
+  enabled: false
+  gateways:
+    - kong
+    - litellm
+  scenarios:
+    - token-chat-openai
+    - stream-openai
+    - embeddings-openai
+    - large-prompt
+    - large-response
+  fixtures:
+    - short
+    - medium
+  load_points:
+    - 25
+    - 50
+    - 100
+    - 200
+  repeats: 3
