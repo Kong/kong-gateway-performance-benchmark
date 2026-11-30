@@ -78,7 +78,7 @@ terraform apply -auto-approve -input=false
 
 | Parameter | Value |
 |---|---|
-| Cluster name | `kong-perf-<random8>` (e.g. `kong-perf-<random8>`) |
+| Cluster name | `kong-perf-<random8>` (e.g. `kong-perf-AbCd1234`) |
 | Kubernetes version | `1.30` |
 | Node: loadgen | `c5.metal` — taint `dedicated=loadgen:NoSchedule` |
 | Node: kong | `c5.4xlarge` — taint `dedicated=kong:NoSchedule` |

@@ -31,12 +31,16 @@ export TF_VAR_cluster_name=kong-perf
 export TF_VAR_instance_type=c5.metal          # k6 loadgen 节点
 export TF_VAR_instance_type_kong=c5.4xlarge   # Kong 节点
 export TF_VAR_instance_type_support=c5.2xlarge # 支撑服务节点
+export AWS_ACCOUNT_ID=<AWS_ACCOUNT_ID>  # 你的 AWS 账号 ID
+export EKS_CLUSTER_ROLE_NAME=<EKS_CLUSTER_ROLE_NAME>
+export EKS_NODE_ROLE_NAME=<EKS_NODE_ROLE_NAME>
+export EBS_CSI_IRSA_ROLE_NAME=<EBS_CSI_IRSA_ROLE_NAME>
 # 如需复用已存在的 EKS Cluster Role（避免创建新 IAM role）
-export TF_VAR_cluster_iam_role_arn=arn:aws:iam::<AWS_ACCOUNT_ID>:role/<EKS_CLUSTER_ROLE_NAME>
+export TF_VAR_cluster_iam_role_arn=arn:aws:iam::${AWS_ACCOUNT_ID}:role/${EKS_CLUSTER_ROLE_NAME}
 # 如需复用已存在的 EKS Node Role（避免为各 node group 创建新 IAM role）
-export TF_VAR_node_iam_role_arn=arn:aws:iam::<AWS_ACCOUNT_ID>:role/<EKS_NODE_ROLE_NAME>
+export TF_VAR_node_iam_role_arn=arn:aws:iam::${AWS_ACCOUNT_ID}:role/${EKS_NODE_ROLE_NAME}
 # 如需复用已存在的 EBS CSI IRSA Role（避免创建新 IAM role）
-export TF_VAR_ebs_csi_irsa_role_arn=arn:aws:iam::<AWS_ACCOUNT_ID>:role/YOUR_EBS_CSI_IRSA_ROLE
+export TF_VAR_ebs_csi_irsa_role_arn=arn:aws:iam::${AWS_ACCOUNT_ID}:role/${EBS_CSI_IRSA_ROLE_NAME}
 # 如果当前账号没有 iam:CreateOpenIDConnectProvider，可先关闭 IRSA/OIDC 与 EBS CSI addon，先把集群建起来
 export TF_VAR_enable_irsa=false
 export TF_VAR_enable_ebs_csi_addon=false

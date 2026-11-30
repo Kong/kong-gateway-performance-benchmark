@@ -1,12 +1,12 @@
 # Kong AI Gateway Benchmark — Runbook
 
 Reference for getting the perf benchmark (and Kong-vs-LiteLLM comparison) working on EKS.
-Cluster: `kong-perf-<random8>` (us-west-2, AWS acct <AWS_ACCOUNT_ID>). Auth: SSO profile
+Cluster: `$CLUSTER_NAME` (e.g. `kong-perf-<random8>`, us-west-2, AWS account `<AWS_ACCOUNT_ID>`). Auth: SSO profile
 `<AWS_PROFILE>` (tokens expire in a few hours — refresh `~/.aws/credentials` when you see `ExpiredToken`).
 
 ```bash
-export AWS_PROFILE=<AWS_PROFILE> AWS_REGION=us-west-2
-aws eks update-kubeconfig --region us-west-2 --name kong-perf-<random8>   # if kubeconfig stale
+export AWS_PROFILE=<AWS_PROFILE> AWS_REGION=us-west-2 CLUSTER_NAME=<EKS_CLUSTER_NAME>
+aws eks update-kubeconfig --region us-west-2 --name "$CLUSTER_NAME"   # if kubeconfig stale
 ```
 
 ---
@@ -18,7 +18,7 @@ These bit us once; the fixes are now baked into config/tfvars:
 | Symptom | Fix |
 |---|---|
 | All nodes `NotReady`, `aws-node` CNI crashloops | Node IAM role needs `AmazonEKS_CNI_Policy`. `provision-eks-cluster/terraform.tfvars` already points `node_iam_role_arn` at the correct role — just `terraform apply`. |
-| Prometheus/Redis/Alertmanager stuck `Pending` (PVCs unbound) | Install EBS CSI driver: `aws eks create-addon --cluster-name kong-perf-<random8> --addon-name aws-ebs-csi-driver --region us-west-2` (node role already has `AmazonEBSCSIDriverPolicy`). |
+| Prometheus/Redis/Alertmanager stuck `Pending` (PVCs unbound) | Install EBS CSI driver: `aws eks create-addon --cluster-name "$CLUSTER_NAME" --addon-name aws-ebs-csi-driver --region us-west-2` (node role already has `AmazonEBSCSIDriverPolicy`). |
 | `deploy-k8s-resources` plan errors on missing files | Ensure `k6_helm/k6-operator-values.yaml`, `metrics_server_helm/metrics-server-values.yaml`, `wiremock/chat-completions.json`, `wiremock/embeddings.json` exist (created this session). |
 
 ---
@@ -109,7 +109,7 @@ LiteLLM side:
 - Tear down node groups not in Terraform state if a partial apply leaves orphans.
 - Find wasted spend: `aws ec2 describe-volumes --filters Name=status,Values=available` (unattached
   volumes from deleted clusters accrue cost). Always exclude live clusters
-  (`kong-perf-<random8>`, and any other in `aws eks list-clusters`) before deleting.
+  (`$CLUSTER_NAME`, and any other in `aws eks list-clusters`) before deleting.
 - This session cleaned 3 orphan node groups + 149 orphan volumes (~890 GB) + their snapshots.
 
 ---
